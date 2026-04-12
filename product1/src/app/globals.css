@@ -1,0 +1,118 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    /* Apple Design System CSS Variables */
+    --color-apple-blue: #0071e3;
+    --color-apple-blue-hover: #0077ed;
+    --color-apple-gray-50: #f5f5f7;
+    --color-apple-gray-100: #e8e8ed;
+    --color-apple-gray-200: #d2d2d7;
+    --color-apple-gray-300: #b8b8bf;
+    --color-apple-gray-400: #86868b;
+    --color-apple-gray-500: #6e6e73;
+    --color-apple-gray-600: #424245;
+    --color-apple-gray-700: #333336;
+    --color-apple-gray-800: #1d1d1f;
+
+    --shadow-apple: 0 2px 8px rgba(0, 0, 0, 0.08);
+    --shadow-apple-hover: 0 4px 16px rgba(0, 0, 0, 0.12);
+    --shadow-apple-card: 0 1px 3px rgba(0, 0, 0, 0.04), 0 4px 12px rgba(0, 0, 0, 0.06);
+
+    --backdrop-apple: blur(20px);
+  }
+
+  html {
+    font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    @apply bg-apple-gray-50 text-apple-gray-800;
+  }
+}
+
+@layer components {
+  /* Apple Style Button */
+  .btn-apple {
+    @apply inline-flex items-center justify-center px-5 py-2.5 rounded-full;
+    @apply bg-apple-blue text-white font-medium text-sm;
+    @apply transition-all duration-200 ease-out;
+    @apply hover:bg-apple-blue-hover hover:scale-105;
+    @apply active:scale-95;
+    @apply shadow-apple hover:shadow-apple-hover;
+  }
+
+  .btn-apple-secondary {
+    @apply inline-flex items-center justify-center px-5 py-2.5 rounded-full;
+    @apply bg-apple-gray-100 text-apple-gray-800 font-medium text-sm;
+    @apply transition-all duration-200 ease-out;
+    @apply hover:bg-apple-gray-200;
+    @apply active:scale-95;
+  }
+
+  /* Apple Style Card */
+  .card-apple {
+    @apply bg-white rounded-2xl;
+    @apply shadow-apple-card;
+    @apply transition-all duration-300;
+  }
+
+  /* Apple Glass Effect */
+  .glass-apple {
+    @apply bg-white/70 backdrop-blur-md;
+    @apply border border-white/20;
+  }
+
+  /* Apple Style Input */
+  .input-apple {
+    @apply w-full px-4 py-3 rounded-xl;
+    @apply bg-apple-gray-50 border border-apple-gray-200;
+    @apply text-apple-gray-800 text-sm;
+    @apply placeholder:text-apple-gray-400;
+    @apply transition-all duration-200;
+    @apply focus:outline-none focus:ring-2 focus:ring-apple-blue/30 focus:border-apple-blue;
+  }
+
+  /* Apple Dock Style Toolbar */
+  .dock-toolbar {
+    @apply glass-apple rounded-2xl px-4 py-3;
+    @apply flex items-center gap-2;
+    @apply shadow-apple;
+  }
+
+  .dock-item {
+    @apply w-11 h-11 rounded-xl;
+    @apply flex items-center justify-center;
+    @apply text-apple-gray-600;
+    @apply transition-all duration-200;
+    @apply hover:bg-apple-gray-100 hover:text-apple-blue;
+    @apply active:scale-90;
+  }
+}
+
+@layer utilities {
+  /* Smooth scroll */
+  .scroll-smooth {
+    scroll-behavior: smooth;
+  }
+
+  /* Hide scrollbar but keep functionality */
+  .scrollbar-hide {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+
+  .scrollbar-hide::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* PDF.js worker configuration */
+.pdf-viewer {
+  --page-margin: 10px;
+  --page-border: 1px solid rgba(0, 0, 0, 0.1);
+}
