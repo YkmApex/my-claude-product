@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useRef, useState, useEffect } from 'react';
+import dynamic from 'next/dynamic';
 import { Document, Page, pdfjs } from 'react-pdf';
 import { motion, AnimatePresence } from 'framer-motion';
 import { cn } from '@/lib/utils';
@@ -8,8 +9,8 @@ import type { Annotation } from '@/app/page';
 import 'react-pdf/dist/Page/AnnotationLayer.css';
 import 'react-pdf/dist/Page/TextLayer.css';
 
-// Configure PDF.js worker
-pdfjs.GlobalWorkerOptions.workerSrc = `//unpkg.com/pdfjs-dist@${pdfjs.version}/build/pdf.worker.min.mjs`;
+// Configure PDF.js worker - use jsdelivr CDN for reliable loading
+pdfjs.GlobalWorkerOptions.workerSrc = `https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js`;
 
 interface PDFViewerProps {
   url: string;
@@ -48,6 +49,17 @@ export default function PDFViewer({
 
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+
+  // Reset state when URL changes (new PDF uploaded)
+  useEffect(() => {
+    setNumPages(0);
+    setCurrentPage(1);
+    setScale(1);
+    setIsLoading(true);
+    setLoadError(false);
+    setPageWidth(0);
+    setPageHeight(0);
+  }, [url]);
 
   const onDocumentLoadSuccess = useCallback(
     ({ numPages }: { numPages: number }) => {
@@ -409,10 +421,20 @@ export default function PDFViewer({
               className="flex justify-center"
             >
               <Document
+                key={url}
                 file={url}
                 onLoadSuccess={onDocumentLoadSuccess}
                 onLoadError={onDocumentLoadError}
-                loading={null}
+                loading={
+                  <div className="flex flex-col items-center justify-center w-[800px] h-[1100px] bg-white">
+                    <motion.div
+                      animate={{ rotate: 360 }}
+                      transition={{ duration: 1.2, repeat: Infinity, ease: 'linear' }}
+                      className="w-10 h-10 border-3 border-apple-gray-200 border-t-apple-blue rounded-full mb-4"
+                    />
+                    <p className="text-sm text-apple-gray-500">Loading PDF...</p>
+                  </div>
+                }
                 className="shadow-apple-card rounded-xl overflow-hidden bg-white"
               >
                 <div className="relative inline-block" style={{ transform: `scale(${scale})`, transformOrigin: 'top center' }}>
