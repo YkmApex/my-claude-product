@@ -1,16 +1,13 @@
 'use client';
 
 import { useCallback, useRef, useState, useEffect } from 'react';
-import dynamic from 'next/dynamic';
-import { Document, Page, pdfjs } from 'react-pdf';
 import { motion, AnimatePresence } from 'framer-motion';
 import { cn } from '@/lib/utils';
 import type { Annotation } from '@/app/page';
-import 'react-pdf/dist/Page/AnnotationLayer.css';
-import 'react-pdf/dist/Page/TextLayer.css';
+import * as pdfjsLib from 'pdfjs-dist';
 
-// Configure PDF.js worker - use jsdelivr CDN for reliable loading
-pdfjs.GlobalWorkerOptions.workerSrc = `https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js`;
+// Set up worker
+pdfjsLib.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.js';
 
 interface PDFViewerProps {
   url: string;
@@ -33,6 +30,7 @@ export default function PDFViewer({
   selectedColor,
   selectedStroke,
 }: PDFViewerProps) {
+  const [pdfDoc, setPdfDoc] = useState<pdfjsLib.PDFDocumentProxy | null>(null);
   const [numPages, setNumPages] = useState<number>(0);
   const [currentPage, setCurrentPage] = useState(1);
   const [scale, setScale] = useState(1);
@@ -49,40 +47,71 @@ export default function PDFViewer({
 
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const pageRef = useRef<HTMLCanvasElement>(null);
 
-  // Reset state when URL changes (new PDF uploaded)
+  // Load PDF document
   useEffect(() => {
-    setNumPages(0);
-    setCurrentPage(1);
-    setScale(1);
     setIsLoading(true);
     setLoadError(false);
-    setPageWidth(0);
-    setPageHeight(0);
+
+    const loadPdf = async () => {
+      try {
+        const loadingTask = pdfjsLib.getDocument(url);
+        const pdf = await loadingTask.promise;
+        setPdfDoc(pdf);
+        setNumPages(pdf.numPages);
+        setIsLoading(false);
+      } catch (error) {
+        console.error('Error loading PDF:', error);
+        setLoadError(true);
+        setIsLoading(false);
+      }
+    };
+
+    loadPdf();
+
+    return () => {
+      if (pdfDoc) {
+        pdfDoc.destroy();
+      }
+    };
   }, [url]);
 
-  const onDocumentLoadSuccess = useCallback(
-    ({ numPages }: { numPages: number }) => {
-      setNumPages(numPages);
-      setIsLoading(false);
-      setLoadError(false);
-    },
-    []
-  );
+  // Render current page
+  useEffect(() => {
+    if (!pdfDoc) return;
 
-  const onDocumentLoadError = useCallback(() => {
-    setIsLoading(false);
-    setLoadError(true);
-  }, []);
+    const renderPage = async () => {
+      try {
+        const page = await pdfDoc.getPage(currentPage);
+        const viewport = page.getViewport({ scale: 1 });
 
-  const onPageLoadSuccess = useCallback(
-    (page: { width: number; height: number }) => {
-      setPageWidth(page.width);
-      setPageHeight(page.height);
-      setIsLoading(false);
-    },
-    []
-  );
+        setPageWidth(viewport.width);
+        setPageHeight(viewport.height);
+
+        // Render PDF page to canvas
+        if (pageRef.current) {
+          const canvas = pageRef.current;
+          const context = canvas.getContext('2d');
+          if (!context) return;
+
+          canvas.width = viewport.width;
+          canvas.height = viewport.height;
+
+          const renderContext = {
+            canvasContext: context,
+            viewport: viewport,
+          };
+
+          await page.render(renderContext).promise;
+        }
+      } catch (error) {
+        console.error('Error rendering page:', error);
+      }
+    };
+
+    renderPage();
+  }, [pdfDoc, currentPage, scale]);
 
   // Draw annotations on canvas
   useEffect(() => {
@@ -92,18 +121,16 @@ export default function PDFViewer({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    canvas.width = pageWidth * scale;
-    canvas.height = pageHeight * scale;
+    canvas.width = pageWidth;
+    canvas.height = pageHeight;
 
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.save();
-    ctx.scale(scale, scale);
 
     // Draw existing annotations
     annotations.forEach((ann) => {
       if (ann.type === 'draw' && ann.points && ann.pageNumber === currentPage) {
         ctx.strokeStyle = ann.color || '#0071e3';
-        ctx.lineWidth = (ann.strokeWidth || 3) / scale;
+        ctx.lineWidth = ann.strokeWidth || 3;
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
         ctx.beginPath();
@@ -121,7 +148,7 @@ export default function PDFViewer({
     // Draw current stroke
     if (isDrawing && drawPoints.length > 1) {
       ctx.strokeStyle = selectedColor;
-      ctx.lineWidth = selectedStroke / scale;
+      ctx.lineWidth = selectedStroke;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       ctx.beginPath();
@@ -134,41 +161,33 @@ export default function PDFViewer({
       });
       ctx.stroke();
     }
-
-    ctx.restore();
-  }, [annotations, currentPage, isDrawing, drawPoints, pageWidth, pageHeight, scale, selectedColor, selectedStroke]);
+  }, [annotations, currentPage, isDrawing, drawPoints, pageWidth, pageHeight, selectedColor, selectedStroke]);
 
   const handleCanvasMouseDown = useCallback(
     (e: React.MouseEvent<HTMLCanvasElement>) => {
-      if (activeTool !== 'draw') return;
+      if (activeTool !== 'draw' || !pageRef.current) return;
 
-      const canvas = canvasRef.current;
-      if (!canvas) return;
-
-      const rect = canvas.getBoundingClientRect();
-      const x = (e.clientX - rect.left) / scale;
-      const y = (e.clientY - rect.top) / scale;
+      const rect = pageRef.current.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
 
       setIsDrawing(true);
       setDrawPoints([{ x, y }]);
     },
-    [activeTool, scale]
+    [activeTool]
   );
 
   const handleCanvasMouseMove = useCallback(
     (e: React.MouseEvent<HTMLCanvasElement>) => {
-      if (!isDrawing || activeTool !== 'draw') return;
+      if (!isDrawing || activeTool !== 'draw' || !pageRef.current) return;
 
-      const canvas = canvasRef.current;
-      if (!canvas) return;
-
-      const rect = canvas.getBoundingClientRect();
-      const x = (e.clientX - rect.left) / scale;
-      const y = (e.clientY - rect.top) / scale;
+      const rect = pageRef.current.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
 
       setDrawPoints((prev) => [...prev, { x, y }]);
     },
-    [isDrawing, activeTool, scale]
+    [isDrawing, activeTool]
   );
 
   const handleCanvasMouseUp = useCallback(() => {
@@ -194,11 +213,11 @@ export default function PDFViewer({
 
   const handlePageClick = useCallback(
     (e: React.MouseEvent<HTMLDivElement>) => {
-      if (activeTool !== 'text' || editingTextId) return;
+      if (activeTool !== 'text' || editingTextId || !pageRef.current) return;
 
-      const rect = e.currentTarget.getBoundingClientRect();
-      const x = (e.clientX - rect.left) / scale;
-      const y = (e.clientY - rect.top) / scale;
+      const rect = pageRef.current.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
 
       const newAnnotation: Annotation = {
         id: `text-${Date.now()}`,
@@ -213,7 +232,7 @@ export default function PDFViewer({
       setEditingTextId(newAnnotation.id);
       setTextInput('');
     },
-    [activeTool, editingTextId, scale, currentPage, setAnnotations]
+    [activeTool, editingTextId, currentPage, setAnnotations]
   );
 
   const handleTextSubmit = useCallback(
@@ -250,14 +269,11 @@ export default function PDFViewer({
 
   const handleTextDrag = useCallback(
     (e: React.MouseEvent) => {
-      if (!draggingTextId || activeTool !== 'select') return;
+      if (!draggingTextId || activeTool !== 'select' || !pageRef.current) return;
 
-      const container = containerRef.current;
-      if (!container) return;
-
-      const containerRect = container.getBoundingClientRect();
-      const x = (e.clientX - containerRect.left - dragOffset.x) / scale;
-      const y = (e.clientY - containerRect.top - dragOffset.y) / scale;
+      const rect = pageRef.current.getBoundingClientRect();
+      const x = e.clientX - rect.left - dragOffset.x;
+      const y = e.clientY - rect.top - dragOffset.y;
 
       setAnnotations((prev) =>
         prev.map((ann) =>
@@ -265,7 +281,7 @@ export default function PDFViewer({
         )
       );
     },
-    [draggingTextId, activeTool, dragOffset, scale, setAnnotations]
+    [draggingTextId, activeTool, dragOffset, setAnnotations]
   );
 
   const handleTextDragEnd = useCallback(() => {
@@ -393,7 +409,7 @@ export default function PDFViewer({
               <p className="text-lg font-semibold text-apple-gray-800 mb-2">Failed to load PDF</p>
               <p className="text-sm text-apple-gray-500">The file might be corrupted or not a valid PDF.</p>
             </motion.div>
-          ) : isLoading && numPages === 0 ? (
+          ) : isLoading ? (
             <motion.div
               key="loading"
               initial={{ opacity: 0 }}
@@ -401,7 +417,6 @@ export default function PDFViewer({
               exit={{ opacity: 0 }}
               className="flex flex-col items-center justify-center h-96"
             >
-              {/* Loading Spinner */}
               <div className="relative w-16 h-16 mb-6">
                 <motion.div
                   animate={{ rotate: 360 }}
@@ -420,109 +435,88 @@ export default function PDFViewer({
               transition={{ duration: 0.2 }}
               className="flex justify-center"
             >
-              <Document
-                key={url}
-                file={url}
-                onLoadSuccess={onDocumentLoadSuccess}
-                onLoadError={onDocumentLoadError}
-                loading={
-                  <div className="flex flex-col items-center justify-center w-[800px] h-[1100px] bg-white">
-                    <motion.div
-                      animate={{ rotate: 360 }}
-                      transition={{ duration: 1.2, repeat: Infinity, ease: 'linear' }}
-                      className="w-10 h-10 border-3 border-apple-gray-200 border-t-apple-blue rounded-full mb-4"
-                    />
-                    <p className="text-sm text-apple-gray-500">Loading PDF...</p>
-                  </div>
-                }
-                className="shadow-apple-card rounded-xl overflow-hidden bg-white"
+              <div
+                className="relative shadow-apple-card rounded-xl overflow-hidden bg-white"
+                style={{ width: pageWidth * scale, height: pageHeight * scale }}
+                onClick={handlePageClick}
               >
-                <div className="relative inline-block" style={{ transform: `scale(${scale})`, transformOrigin: 'top center' }}>
-                  <Page
-                    pageNumber={currentPage}
-                    onLoadSuccess={onPageLoadSuccess}
-                    renderTextLayer={true}
-                    renderAnnotationLayer={true}
-                    loading={
-                      <div className="w-[800px] h-[1100px] bg-apple-gray-100 animate-pulse" />
-                    }
-                  />
+                {/* PDF Page Canvas */}
+                <canvas
+                  ref={pageRef}
+                  className="absolute top-0 left-0"
+                  style={{ width: pageWidth * scale, height: pageHeight * scale }}
+                />
 
-                  {/* Drawing Canvas Overlay */}
-                  <canvas
-                    ref={canvasRef}
-                    className={cn(
-                      'absolute top-0 left-0',
-                      activeTool === 'draw' ? 'cursor-crosshair' : 'pointer-events-none'
-                    )}
-                    style={{
-                      width: pageWidth || 800,
-                      height: pageHeight || 1100,
-                    }}
-                    onMouseDown={handleCanvasMouseDown}
-                    onMouseMove={handleCanvasMouseMove}
-                    onMouseUp={handleCanvasMouseUp}
-                    onMouseLeave={handleCanvasMouseUp}
-                  />
+                {/* Drawing Canvas Overlay */}
+                <canvas
+                  ref={canvasRef}
+                  className={cn(
+                    'absolute top-0 left-0',
+                    activeTool === 'draw' ? 'cursor-crosshair' : 'pointer-events-none'
+                  )}
+                  style={{ width: pageWidth * scale, height: pageHeight * scale }}
+                  onMouseDown={handleCanvasMouseDown}
+                  onMouseMove={handleCanvasMouseMove}
+                  onMouseUp={handleCanvasMouseUp}
+                  onMouseLeave={handleCanvasMouseUp}
+                />
 
-                  {/* Text Annotations */}
-                  {annotations
-                    .filter((ann) => ann.type === 'text' && ann.pageNumber === currentPage)
-                    .map((ann) => (
-                      <div
-                        key={ann.id}
-                        className={cn(
-                          'absolute',
-                          editingTextId === ann.id ? 'z-50' : draggingTextId === ann.id ? 'z-50' : 'z-40'
-                        )}
-                        style={{
-                          left: ann.x,
-                          top: ann.y,
-                          transform: `translate(-50%, -50%) scale(${scale})`,
-                          transformOrigin: 'center center',
-                        }}
-                        onMouseDown={(e) => handleTextDragStart(e, ann)}
-                        onMouseMove={handleTextDrag}
-                        onMouseUp={handleTextDragEnd}
-                        onMouseLeave={handleTextDragEnd}
-                      >
-                        {editingTextId === ann.id ? (
-                          <input
-                            type="text"
-                            autoFocus
-                            value={textInput}
-                            onChange={(e) => setTextInput(e.target.value)}
-                            onBlur={() => handleTextSubmit(ann.id)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') handleTextSubmit(ann.id);
-                              if (e.key === 'Escape') {
-                                setEditingTextId(null);
-                                setTextInput('');
-                              }
-                            }}
-                            className="px-3 py-1.5 bg-white/95 backdrop-blur-sm rounded-lg shadow-apple border border-apple-blue/40 text-sm text-apple-gray-800 outline-none min-w-[100px]"
-                            placeholder="Type..."
-                            onClick={(e) => e.stopPropagation()}
-                          />
-                        ) : (
-                          <motion.div
-                            initial={{ scale: 0.8, opacity: 0 }}
-                            animate={{ scale: 1, opacity: 1 }}
-                            className={cn(
-                              'px-3 py-1.5 bg-white/95 backdrop-blur-sm rounded-lg shadow-apple border border-transparent',
-                              'text-sm text-apple-gray-800 cursor-grab active:cursor-grabbing select-none',
-                              'hover:border-apple-blue/30 hover:shadow-md',
-                              activeTool === 'select' && 'cursor-grab active:cursor-grabbing'
-                            )}
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            {ann.content}
-                          </motion.div>
-                        )}
-                      </div>
-                    ))}
-                </div>
-              </Document>
+                {/* Text Annotations */}
+                {annotations
+                  .filter((ann) => ann.type === 'text' && ann.pageNumber === currentPage)
+                  .map((ann) => (
+                    <div
+                      key={ann.id}
+                      className={cn(
+                        'absolute',
+                        editingTextId === ann.id ? 'z-50' : draggingTextId === ann.id ? 'z-50' : 'z-40'
+                      )}
+                      style={{
+                        left: ann.x * scale,
+                        top: ann.y * scale,
+                        transform: 'translate(-50%, -50%)',
+                      }}
+                      onMouseDown={(e) => handleTextDragStart(e, ann)}
+                      onMouseMove={handleTextDrag}
+                      onMouseUp={handleTextDragEnd}
+                      onMouseLeave={handleTextDragEnd}
+                    >
+                      {editingTextId === ann.id ? (
+                        <input
+                          type="text"
+                          autoFocus
+                          value={textInput}
+                          onChange={(e) => setTextInput(e.target.value)}
+                          onBlur={() => handleTextSubmit(ann.id)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') handleTextSubmit(ann.id);
+                            if (e.key === 'Escape') {
+                              setEditingTextId(null);
+                              setTextInput('');
+                            }
+                          }}
+                          className="px-3 py-1.5 bg-white/95 backdrop-blur-sm rounded-lg shadow-apple border border-apple-blue/40 text-sm text-apple-gray-800 outline-none min-w-[100px]"
+                          placeholder="Type..."
+                          onClick={(e) => e.stopPropagation()}
+                        />
+                      ) : (
+                        <motion.div
+                          initial={{ scale: 0.8, opacity: 0 }}
+                          animate={{ scale: 1, opacity: 1 }}
+                          className={cn(
+                            'px-3 py-1.5 bg-white/95 backdrop-blur-sm rounded-lg shadow-apple border border-transparent',
+                            'text-sm text-apple-gray-800 cursor-grab active:cursor-grabbing select-none',
+                            'hover:border-apple-blue/30 hover:shadow-md',
+                            activeTool === 'select' && 'cursor-grab active:cursor-grabbing'
+                          )}
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          {ann.content}
+                        </motion.div>
+                      )}
+                    </div>
+                  ))}
+              </div>
             </motion.div>
           )}
         </AnimatePresence>
