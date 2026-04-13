@@ -15,6 +15,7 @@ interface ToolbarProps {
   onRedo: () => void;
   canUndo: boolean;
   canRedo: boolean;
+  isExporting?: boolean;
 }
 
 const COLORS = [
@@ -40,6 +41,7 @@ export default function Toolbar({
   onRedo,
   canUndo,
   canRedo,
+  isExporting = false,
 }: ToolbarProps) {
   const [showColorPicker, setShowColorPicker] = useState(false);
   const [showStrokePicker, setShowStrokePicker] = useState(false);
@@ -289,12 +291,29 @@ export default function Toolbar({
         {/* Export Button */}
         <button
           onClick={onExport}
-          className="btn-apple flex items-center gap-2 ml-1 h-10 px-4"
+          disabled={isExporting || annotations.length === 0}
+          className={cn(
+            'btn-apple flex items-center gap-2 ml-1 h-10 px-4',
+            (isExporting || annotations.length === 0) && 'opacity-50 cursor-not-allowed'
+          )}
         >
-          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
-          </svg>
-          Export
+          {isExporting ? (
+            <>
+              <motion.div
+                animate={{ rotate: 360 }}
+                transition={{ duration: 1, repeat: Infinity, ease: 'linear' }}
+                className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full"
+              />
+              <span>Exporting...</span>
+            </>
+          ) : (
+            <>
+              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+              </svg>
+              Export
+            </>
+          )}
         </button>
       </div>
     </motion.div>
