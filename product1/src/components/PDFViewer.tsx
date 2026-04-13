@@ -16,6 +16,8 @@ interface PDFViewerProps {
   annotations: Annotation[];
   setAnnotations: React.Dispatch<React.SetStateAction<Annotation[]>>;
   activeTool: 'select' | 'text' | 'draw';
+  selectedColor: string;
+  selectedStroke: number;
 }
 
 const MIN_SCALE = 0.5;
@@ -27,6 +29,8 @@ export default function PDFViewer({
   annotations,
   setAnnotations,
   activeTool,
+  selectedColor,
+  selectedStroke,
 }: PDFViewerProps) {
   const [numPages, setNumPages] = useState<number>(0);
   const [currentPage, setCurrentPage] = useState(1);
@@ -87,7 +91,7 @@ export default function PDFViewer({
     annotations.forEach((ann) => {
       if (ann.type === 'draw' && ann.points && ann.pageNumber === currentPage) {
         ctx.strokeStyle = ann.color || '#0071e3';
-        ctx.lineWidth = 2.5 / scale;
+        ctx.lineWidth = (ann.strokeWidth || 3) / scale;
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
         ctx.beginPath();
@@ -104,8 +108,8 @@ export default function PDFViewer({
 
     // Draw current stroke
     if (isDrawing && drawPoints.length > 1) {
-      ctx.strokeStyle = '#0071e3';
-      ctx.lineWidth = 2.5 / scale;
+      ctx.strokeStyle = selectedColor;
+      ctx.lineWidth = selectedStroke / scale;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       ctx.beginPath();
@@ -120,7 +124,7 @@ export default function PDFViewer({
     }
 
     ctx.restore();
-  }, [annotations, currentPage, isDrawing, drawPoints, pageWidth, pageHeight, scale]);
+  }, [annotations, currentPage, isDrawing, drawPoints, pageWidth, pageHeight, scale, selectedColor, selectedStroke]);
 
   const handleCanvasMouseDown = useCallback(
     (e: React.MouseEvent<HTMLCanvasElement>) => {
@@ -165,7 +169,8 @@ export default function PDFViewer({
         x: 0,
         y: 0,
         points: drawPoints,
-        color: '#0071e3',
+        color: selectedColor,
+        strokeWidth: selectedStroke,
         pageNumber: currentPage,
       };
       setAnnotations((prev) => [...prev, newAnnotation]);
@@ -173,7 +178,7 @@ export default function PDFViewer({
 
     setIsDrawing(false);
     setDrawPoints([]);
-  }, [isDrawing, drawPoints, currentPage, setAnnotations]);
+  }, [isDrawing, drawPoints, currentPage, setAnnotations, selectedColor, selectedStroke]);
 
   const handlePageClick = useCallback(
     (e: React.MouseEvent<HTMLDivElement>) => {
